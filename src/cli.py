@@ -104,5 +104,16 @@ def snapshot(version_: str) -> None:
     freeze(version_)
 
 
+@cli.command()
+@click.option("--primitive", default="web_search", help="web_search (only supported primitive today)")
+@click.option("--snapshot", "snapshot_id", required=True, help="target snapshot id, e.g. web_search-2026-q3-engine")
+@click.option("--out", required=True, help="output path for the SITE-shaped contract JSON")
+@click.option("--generated-at", default="2026-06-12", help="ISO date stamped on the contract")
+def publish(primitive: str, snapshot_id: str, out: str, generated_at: str) -> None:
+    """Layer-3 publish bridge: emit a SITE-shaped snapshot contract from results.jsonl."""
+    from .publish import publish as run_publish
+    run_publish(primitive=primitive, snapshot_id=snapshot_id, out_path=out, generated_at=generated_at)
+
+
 if __name__ == "__main__":
     cli()

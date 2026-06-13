@@ -73,6 +73,19 @@ MISS_RANKED_BELOW_K = "ranked_below_k"
 MISS_MIRROR_PROMOTED = "mirror_not_in_class"
 MISS_NOT_FOUND = "not_found"
 
+# ---- sentinel retrievability verdict -----------------------------------------
+# Only sentinel rows can split a `not_found` miss into its two real causes,
+# because the bench owns the page and minted a globally-unique truth token. On a
+# descriptive miss we issue ONE extra "indexing probe" with the token_in_query
+# variant; whether even that navigational query surfaces the canonical URL tells
+# us whether the page is in the vendor index at all:
+#   ranked_below_k  the page IS indexed (the token query found it) — the
+#                   descriptive query merely failed to rank it in top-k.
+#   not_indexed     even the unique-token query could not surface it — the vendor
+#                   has not crawled/indexed the page yet (true index lag).
+SENTINEL_RANKED_BELOW_K = "ranked_below_k"
+SENTINEL_NOT_INDEXED = "not_indexed"
+
 
 async def find_promotions(
     returned_urls: list[str], eq: EquivalenceClass, truth_token: str, depth: int

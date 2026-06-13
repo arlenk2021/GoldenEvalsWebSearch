@@ -5,6 +5,17 @@ on:
   workflow_dispatch:
 
 # git commit time of the published page is the authoritative publish timestamp.
+#
+# ONE-TIME MANUAL STEPS (cannot be done from CI — the repo owner must do these):
+#   1. After the first run creates the `gh-pages` branch, go to
+#      Settings -> Pages and set Source = "Deploy from a branch", Branch = gh-pages, / (root).
+#   2. In Settings -> Pages, set the Custom domain to: sentinel.arlenkumar.com
+#      (this is the configured sentinel_base_url / it matches the CNAME file we write).
+#   3. At the DNS provider for arlenkumar.com, add a CNAME record:
+#         sentinel  ->  <github-username>.github.io
+#      (or the four A records for apex domains; CNAME is correct for this subdomain).
+#   4. Wait for DNS to propagate, then tick "Enforce HTTPS" in Settings -> Pages.
+# Until these are done, pages are committed to gh-pages but not yet served.
 jobs:
   sentinel:
     runs-on: ubuntu-latest
@@ -14,14 +25,37 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -e ".[dev]"
-      - name: Mint sentinel page
+
+      - name: Mint sentinel cohort
         env:
           SENTINEL_BASE_URL: ${{ vars.SENTINEL_BASE_URL }}
         run: python -m sentinel.publish "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-      - name: Commit + publish to pages branch
+
+      # Append the candidate rows on the DEFAULT branch (truth ledger lives here).
+      - name: Commit candidate rows on default branch
         run: |
           git config user.name  "bench-bot"
           git config user.email "bench-bot@users.noreply.github.com"
           git add sentinel/pages data/candidates
-          git commit -m "sentinel $(date -u +'%Y-%m-%dT%H:%M:%SZ')" || echo "nothing to commit"
+          git commit -m "sentinel cohort $(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            || echo "nothing to commit"
           git push
+
+      # Deploy the served pages to gh-pages so vendors can actually crawl them.
+      # CNAME makes GitHub Pages serve the custom domain (sentinel_base_url host).
+      - name: Write CNAME for custom domain
+        run: echo "sentinel.arlenkumar.com" > sentinel/pages/CNAME
+
+      - name: Deploy sentinel pages to GitHub Pages (gh-pages branch)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./sentinel/pages
+          # keep prior cohorts served (accumulate, do not wipe) so old-age
+          # sentinels stay live and the index-lag curve keeps its tail.
+          keep_files: true
+          cname: sentinel.arlenkumar.com
+          user_name: bench-bot
+          user_email: bench-bot@users.noreply.github.com
+          commit_message: "deploy sentinel cohort"
