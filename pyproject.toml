@@ -1,0 +1,40 @@
+[project]
+name = "golden-eval-websearch"
+version = "0.1.0"
+description = "Golden eval dataset + scoring harness for the arlen/bench web-search leaderboard"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "httpx[http2]>=0.27",
+    "selectolax>=0.3.21",        # fast HTML main-content extraction for truth-token checks
+    "w3lib>=2.1",                # URL canonicalization (from the Scrapy project)
+    "tldextract>=5.2",           # registrable-domain extraction
+    "duckdb>=1.2",
+    "pyarrow>=16",               # Parquet snapshots
+    "statsmodels>=0.14",         # Wilson intervals, McNemar
+    "scipy>=1.14",               # CMH, corrections
+    "numpy>=2.1",
+    "click>=8.1",
+    "python-dotenv>=1.0",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.46"]   # JS-heavy fallback fetcher (install browser separately)
+dev = ["pytest>=8.2", "pytest-asyncio>=0.24", "ruff>=0.6"]
+
+[project.scripts]
+gev = "src.cli:cli"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

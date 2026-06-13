@@ -1,0 +1,23 @@
+name: pump
+on:
+  schedule:
+    - cron: "0 2 * * *"   # daily 02:00 UTC
+  workflow_dispatch:
+
+jobs:
+  pump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      - name: Poll registries
+        env:
+          SEC_EDGAR_USER_AGENT: ${{ secrets.SEC_EDGAR_USER_AGENT }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASES_TOKEN }}
+          GITHUB_RELEASE_REPOS: ${{ vars.GITHUB_RELEASE_REPOS }}
+        run: python -m src.cli pump --source all --limit 100
+      - uses: actions/upload-artifact@v4
+        with: { name: candidates, path: data/candidates/ }

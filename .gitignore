@@ -1,0 +1,21 @@
+# Secrets
+.env
+*.pem
+
+# Data (working artifacts; snapshots are published separately)
+data/*
+!data/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.duckdb
+*.duckdb.wal
+
+# OS
+.DS_Store
