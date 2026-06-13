@@ -20,6 +20,7 @@ from src.shared.models import Candidate
 from src.shared.storage import CANDIDATES, write_jsonl
 
 PAGES = Path("sentinel/pages")
+COHORT_SIZE = 5      # pages minted per nightly run (the cohort)
 TEMPLATE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{title}</title>
@@ -63,8 +64,28 @@ def mint(published_at: str, base_url: str | None = None) -> Candidate:
     return cand
 
 
+def mint_cohort(published_at: str, n: int = COHORT_SIZE,
+                base_url: str | None = None) -> list[Candidate]:
+    """Mint a COHORT of `n` distinct sentinel pages in one run.
+
+    Each page gets its own random token, slug and path shape (via mint()), so the
+    cohort is a set of independent, unfingerprintable sentinels published at the
+    same authoritative timestamp.
+
+    Why a cohort and not staggered horizons: the index-lag CURVE emerges naturally
+    because the nightly cron ACCUMULATES cohorts over time. On any given probe run,
+    the live sentinel pool contains pages of many real ages
+    (age = probe_time − authoritative_timestamp), spanning hours-old to weeks-old.
+    So we need neither baked-in horizons nor any schema change — just keep minting
+    a fresh cohort every night and let calendar time spread the ages for us.
+    """
+    return [mint(published_at, base_url=base_url) for _ in range(max(0, n))]
+
+
 if __name__ == "__main__":
-    # publish.py <ISO8601 publish timestamp from CI>
+    # publish.py <ISO8601 publish timestamp from CI> [n]
     ts = sys.argv[1] if len(sys.argv) > 1 else ""
-    c = mint(ts)
-    print(f"[sentinel] minted {c.golden_url} token={c.truth_token}")
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else COHORT_SIZE
+    cohort = mint_cohort(ts, n)
+    for c in cohort:
+        print(f"[sentinel] minted {c.golden_url} token={c.truth_token}")

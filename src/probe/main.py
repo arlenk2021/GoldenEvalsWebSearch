@@ -23,6 +23,7 @@ from ..shared.storage import (RESULTS, SPLITS, log_adjudication, log_rejection,
 from ..shared.urls import EquivalenceClass
 from .queries import DEFAULT_FORM
 from .scoring import (MISS_NOT_FOUND, MISS_MIRROR_PROMOTED, MISS_RANKED_BELOW_K,
+                      SENTINEL_NOT_INDEXED, SENTINEL_RANKED_BELOW_K,
                       find_promotions, first_correct_rank, hit_at_k, liveness_gate)
 from .vendors.adapters import REGISTRY
 from .vendors.base import VendorUnavailable
@@ -52,6 +53,23 @@ def _classify_miss(returned: list[str], eq: EquivalenceClass, promoted: bool) ->
     if rank != -1:
         return MISS_RANKED_BELOW_K
     return MISS_NOT_FOUND                          # not_indexed-or-deeper (needs sentinel)
+
+
+async def _sentinel_verdict(vendor, row: dict, eq: EquivalenceClass) -> str:
+    """Split a sentinel `not_found` miss into its real cause via a SECOND search.
+
+    The bench OWNS the sentinel page and minted a globally-unique truth token, so
+    the token_in_query variant is a pure navigational/indexing probe: if even that
+    surfaces the canonical URL anywhere in the returned results, the page is
+    indexed and the descriptive query just ranked it below k; otherwise the vendor
+    has not indexed the page at all. This is ONE extra search — no further retries.
+    Vendor errors propagate to the caller, which records them as today.
+    """
+    token_query = _query_for(row, "token_in_query")
+    if not token_query:
+        return SENTINEL_NOT_INDEXED
+    urls = await vendor.search(token_query, max(KS))
+    return SENTINEL_RANKED_BELOW_K if first_correct_rank(urls, eq) != -1 else SENTINEL_NOT_INDEXED
 
 
 async def _probe_row(row: dict, vendors: list, reps: int, form: str) -> list[dict]:
@@ -89,6 +107,21 @@ async def _probe_row(row: dict, vendors: list, reps: int, form: str) -> list[dic
                     h = hit_at_k(urls, eq.members, KS)  # rescore with the promoted mirror
 
             miss_reason = None if h[max(KS)] else _classify_miss(urls, eq, bool(promoted_here))
+            # Sentinel discriminator (Layer 1): only on a sentinel row whose
+            # descriptive probe truly missed (no class member in top-k, nothing
+            # promoted), issue ONE token_in_query indexing probe to split the
+            # `not_found` miss into not_indexed vs ranked_below_k. `miss_reason`
+            # stays `not_found`; sentinel_verdict carries the split. Null for all
+            # non-sentinel rows and for any sentinel hit/promotion.
+            sentinel_verdict = None
+            if (row["stratum"] == "sentinel" and not h[max(KS)]
+                    and not promoted_here and form == "descriptive"):
+                try:
+                    sentinel_verdict = await _sentinel_verdict(v, row, eq)
+                except Exception:
+                    # token-probe failed; keep the descriptive record honest and
+                    # leave the verdict unresolved rather than dropping the row.
+                    sentinel_verdict = None
             out.append({
                 "row_id": row["row_id"], "stratum": row["stratum"], "split": row["split"],
                 "source": row.get("source"), "vendor": v.name, "rep": rep,
@@ -96,6 +129,7 @@ async def _probe_row(row: dict, vendors: list, reps: int, form: str) -> list[dic
                 **{f"hit@{k}": h[k] for k in KS},
                 "first_rank": first_correct_rank(urls, eq),
                 "miss_reason": miss_reason,
+                "sentinel_verdict": sentinel_verdict,
                 "promoted": promoted_here,
                 "n_results": len(urls), "ts": _now(),
             })
