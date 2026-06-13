@@ -2,6 +2,11 @@
 .env
 *.pem
 
+# Private internal notes / findings (never published)
+FINDINGS.md
+notes/
+private/
+
 # Data (working artifacts; snapshots are published separately)
 data/*
 !data/.gitkeep
