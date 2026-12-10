@@ -6,6 +6,11 @@ adjust field paths here if a vendor revises its schema. Keys come from settings.
 """
 from __future__ import annotations
 
+import asyncio
+import json
+import os
+import shutil
+
 from ...shared.config import get_settings
 from ...shared.http import get_with_retry, make_client
 from .base import VendorUnavailable
@@ -140,5 +145,37 @@ class You:
             return [h["url"] for h in hits if h.get("url")][:k]
 
 
-ALL = [Exa, Brave, Tavily, GoogleCSE, Bing, SerpAPI, Perplexity, You]
+class Webscour:
+    """Keyless local CLI adapter backed by `wsc` (https://crates.io/crates/webscour)."""
+
+    name = "webscour"
+
+    async def search(self, query: str, k: int) -> list[str]:
+        binary = os.getenv("WSC_BIN", "wsc")
+        if shutil.which(binary) is None:
+            raise VendorUnavailable(f"{self.name} binary '{binary}' not found on PATH")
+        proc = await asyncio.create_subprocess_exec(
+            binary,
+            "search",
+            query,
+            "--limit",
+            str(k),
+            "--json",
+            "--no-cache",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await proc.communicate()
+        if proc.returncode == 2 and b"no results" in err.lower():
+            return []
+        if proc.returncode != 0:
+            msg = err.decode(errors="replace").strip()[:200]
+            raise RuntimeError(f"wsc exited {proc.returncode}: {msg}")
+        rows = json.loads(out or b"[]")
+        if not isinstance(rows, list):
+            return []
+        return [r["url"] for r in rows if isinstance(r, dict) and r.get("url")][:k]
+
+
+ALL = [Exa, Brave, Tavily, GoogleCSE, Bing, SerpAPI, Perplexity, You, Webscour]
 REGISTRY = {v.name: v for v in ALL}
